@@ -273,5 +273,14 @@ def status():
 
 
 if __name__ == "__main__":
-    print("Dashboard: http://127.0.0.1:8050")
-    app.run(host="127.0.0.1", port=8050, debug=False, threaded=True)
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="127.0.0.1 = this machine only (default); 0.0.0.0 = every device on your network")
+    ap.add_argument("--port", type=int, default=8050)
+    args = ap.parse_args()
+    if args.host != "127.0.0.1":
+        print("WARNING: the dashboard has no password. Only open it on a trusted home network,")
+        print("         never to the internet (no port forwarding on your router).")
+    print(f"Dashboard: http://{'<this-machine-ip>' if args.host == '0.0.0.0' else args.host}:{args.port}")
+    app.run(host=args.host, port=args.port, debug=False, threaded=True)
