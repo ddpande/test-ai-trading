@@ -141,7 +141,7 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const usd = (v, d = 2) => v == null || isNaN(v) ? "–" : v.toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
 const signed = v => v == null || isNaN(v) ? "–" : (v >= 0 ? "+" : "") + usd(v);
 const cls = v => v == null ? "" : v >= 0 ? "pos" : "neg";
@@ -154,12 +154,12 @@ const shown = {};             // last price drawn per coin, for the flash direct
 let dirty = new Set(), ticks = 0, lastChart = 0;
 
 /* ---------- live values ---------- */
-const lp = (sym, fallback) => live[sym]?.price ?? fallback;
+const lp = (sym, fallback) => (live[sym] && live[sym].price != null) ? live[sym].price : fallback;
 
 function liveEquity() {
   if (!D) return null;
   if (D.cash_usdt == null) return D.summary.equity;
-  return D.cash_usdt + D.positions.reduce((s, p) => s + p.amount * lp(p.symbol, p.price ?? p.entry), 0);
+  return D.cash_usdt + D.positions.reduce((s, p) => s + p.amount * lp(p.symbol, p.price != null ? p.price : p.entry), 0);
 }
 
 /* ---------- rendering ---------- */
@@ -296,7 +296,8 @@ function renderLog() {
   const el = $("log");
   const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 30;
   el.innerHTML = D.log.map(l => {
-    const c = / (WARNING|ERROR) /.exec(l)?.[1] || (/ INFO (BUY|SELL) | stop-loss was hit/.test(l) ? "trade" : "");
+    const lvl = / (WARNING|ERROR) /.exec(l);
+    const c = (lvl && lvl[1]) || (/ INFO (BUY|SELL) | stop-loss was hit/.test(l) ? "trade" : "");
     return `<span class="${c}">${esc(l)}</span>`;
   }).join("\n");
   if (atBottom) el.scrollTop = el.scrollHeight;

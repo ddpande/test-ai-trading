@@ -79,7 +79,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const usd = (v, d = 2) => v == null || isNaN(v) ? "–" : Number(v).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
 const signed = v => v == null || isNaN(v) ? "–" : (v >= 0 ? "+" : "") + usd(v);
 const cls = v => v == null ? "" : v >= 0 ? "pos" : "neg";
@@ -104,7 +104,7 @@ function render(D) {
     kpi("Equity", usd(D.equity), `free margin ${usd(D.free)} USDT`) +
     kpi("Total P/L", signed(total), D.start_equity ? `since start (${usd(D.start_equity, 0)})` : "", cls(total)) +
     kpi("Today", day == null ? "–" : (day >= 0 ? "+" : "") + day.toFixed(2) + "%", `limit -${((cfg.FUT_MAX_DAILY_LOSS || .03) * 100).toFixed(0)}%`, cls(day)) +
-    kpi("Open", `${pos.length} / ${cfg.FUT_MAX_OPEN_POSITIONS ?? 5}`, `unrealized ${signed(upnl)}`, cls(upnl)) +
+    kpi("Open", `${pos.length} / ${cfg.FUT_MAX_OPEN_POSITIONS == null ? 5 : cfg.FUT_MAX_OPEN_POSITIONS}`, `unrealized ${signed(upnl)}`, cls(upnl)) +
     kpi("Closed trades", D.n_trades, D.win_rate == null ? "win rate –" : `win rate ${D.win_rate.toFixed(0)}%`) +
     kpi("Realized", signed(D.realized), `${(D.sum_R >= 0 ? "+" : "") + (D.sum_R || 0).toFixed(1)} R total`, cls(D.realized));
 
@@ -114,13 +114,13 @@ function render(D) {
   else {
     const vs = h.map(x => x[1]), lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
     const pts = h.map((x, i) => [i / (h.length - 1) * 800, 225 - (x[1] - lo) / span * 210]);
-    const col = vs.at(-1) >= vs[0] ? "#2ebd85" : "#f0565a";
+    const col = vs[vs.length - 1] >= vs[0] ? "#2ebd85" : "#f0565a";
     $("chart").innerHTML = `<polyline fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts.map(p => p.join(",")).join(" ")}"/>`;
     $("eqRange").textContent = `${usd(lo, 0)} – ${usd(hi, 0)} USDT`;
   }
 
   $("strategy").innerHTML = `<ul class="rules">
-    <li><b>Supertrend(${cfg.FUT_ST_PERIOD}, ${cfg.FUT_ST_MULT})</b> on ${cfg.FUT_TIMEFRAME} candles, ${D.symbols?.length || cfg.FUT_TOP_N} coins</li>
+    <li><b>Supertrend(${cfg.FUT_ST_PERIOD}, ${cfg.FUT_ST_MULT})</b> on ${cfg.FUT_TIMEFRAME} candles, ${(D.symbols && D.symbols.length) || cfg.FUT_TOP_N} coins</li>
     <li><b>LONG</b> when the line flips green · <b>SHORT</b> when it flips red</li>
     <li><b>Exit</b> when it flips back (may reverse at once), or after ${cfg.FUT_MAX_HOURS}h</li>
     <li><b>Stop-loss</b> ${cfg.FUT_STOP_ATR} × ATR, checked by the bot every minute</li>
