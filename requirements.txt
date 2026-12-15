@@ -1,0 +1,6 @@
+ccxt>=4.3
+backtrader==1.9.78.123
+pandas>=2.0
+python-dotenv>=1.0
+matplotlib==3.7.5
+flask>=3.0

@@ -1,0 +1,13 @@
+# secrets - never upload
+.env
+.claude/settings.local.json
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# downloaded market data (re-downloaded automatically) and bot runtime files
+data/**/*.csv
+logs/
+*.tmp

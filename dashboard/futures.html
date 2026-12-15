@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Futures Bot Monitor</title>
+<style>
+  :root {
+    --bg: #0b0e13; --panel: #121821; --panel2: #18202b; --line: #232d3a;
+    --text: #e6edf3; --muted: #8b98a8; --green: #2ebd85; --red: #f0565a;
+    --amber: #e8b339; --blue: #4c9ffe;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 18px; padding: 14px 24px; flex-wrap: wrap;
+           border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header a { color: var(--blue); font-size: 13px; text-decoration: none; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: var(--panel2);
+         color: var(--amber); border: 1px solid #3b3220; font-weight: 600; letter-spacing: .5px; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--green); } .dot.off { background: var(--red); }
+  .spacer { flex: 1; }
+  .updated { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+  main { padding: 20px 24px 40px; max-width: 1500px; margin: 0 auto; display: grid; gap: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .kpi .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; }
+  .kpi .value { font: 600 22px/1.3 var(--mono); margin-top: 4px; }
+  .kpi .sub { color: var(--muted); font-size: 12px; margin-top: 2px; font-family: var(--mono); }
+  .pos { color: var(--green); } .neg { color: var(--red); }
+  .grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .card h2 { margin: 0; font-size: 13px; font-weight: 600; padding: 12px 16px; border-bottom: 1px solid var(--line);
+             display: flex; justify-content: space-between; gap: 12px; }
+  .card h2 small { color: var(--muted); font-weight: 400; }
+  .card .body { padding: 12px 16px; }
+  .empty { color: var(--muted); padding: 24px 16px; text-align: center; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 8px 12px; border-bottom: 1px solid var(--line); font-family: var(--mono); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  .num { text-align: right; } td.l { font-family: inherit; } .sym { font-weight: 600; font-family: inherit; }
+  .pill { font-size: 11px; padding: 1px 7px; border-radius: 10px; font-family: inherit; }
+  .pill.long { background: rgba(46,189,133,.15); color: var(--green); }
+  .pill.short { background: rgba(240,86,90,.15); color: var(--red); }
+  #chart { width: 100%; height: 240px; display: block; }
+  .rules { margin: 0; padding-left: 18px; font-size: 13px; } .rules li { margin: 4px 0; }
+  .warn { color: var(--amber); font-size: 12px; margin-top: 10px; }
+  .log { font: 12px/1.6 var(--mono); max-height: 320px; overflow: auto; padding: 10px 16px; margin: 0;
+         white-space: pre-wrap; word-break: break-all; color: #b8c4d2; }
+  .log .WARNING { color: var(--amber); } .log .ERROR { color: var(--red); } .log .trade { color: var(--blue); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Futures Bot Monitor</h1>
+  <span class="tag">FUTURES · LOCAL PAPER</span>
+  <div class="status"><span class="dot" id="dot"></span><span id="botStatus">connecting…</span></div>
+  <div class="spacer"></div>
+  <a href="/">← Spot bot</a>
+  <div class="updated" id="clock"></div>
+</header>
+<main>
+  <section class="kpis" id="kpis"></section>
+  <section class="grid2">
+    <div class="card"><h2>Equity <small id="eqRange"></small></h2><svg id="chart" viewBox="0 0 800 240" preserveAspectRatio="none"></svg></div>
+    <div class="card"><h2>Strategy</h2><div class="body" id="strategy"></div></div>
+  </section>
+  <section class="card"><h2>Open positions <small id="posCount"></small></h2><div class="scroll" id="positions"></div></section>
+  <section class="grid2">
+    <div class="card"><h2>Recent trades <small>last 50</small></h2><div class="scroll" id="trades"></div></div>
+    <div class="card"><h2>Bot log <small>last 80 lines</small></h2><pre class="log" id="log"></pre></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const usd = (v, d = 2) => v == null || isNaN(v) ? "–" : Number(v).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
+const signed = v => v == null || isNaN(v) ? "–" : (v >= 0 ? "+" : "") + usd(v);
+const cls = v => v == null ? "" : v >= 0 ? "pos" : "neg";
+const price = v => v == null || !v ? "–" : v >= 1000 ? usd(v, 2) : v >= 1 ? usd(v, 4) : Number(Number(v).toPrecision(4)).toString();
+const t = s => s ? new Date(s * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "–";
+const coin = s => s.split("/")[0];
+const kpi = (l, v, sub = "", c = "") => `<div class="kpi"><div class="label">${l}</div><div class="value ${c}">${v}</div><div class="sub">${sub}</div></div>`;
+
+function render(D) {
+  const hbAge = D.heartbeat ? Date.now() / 1000 - D.heartbeat : null;
+  $("dot").className = "dot " + (D.running ? "on" : "off");
+  $("botStatus").textContent = D.heartbeat == null ? "futures bot has not run yet"
+    : D.running ? `bot running · last check ${Math.round(hbAge)}s ago` : `bot stopped · last seen ${t(D.heartbeat)}`;
+  $("clock").textContent = new Date().toLocaleTimeString();
+
+  const pos = Object.entries(D.positions || {});
+  const upnl = pos.reduce((a, [, p]) => a + (p.upnl || 0), 0);
+  const total = D.equity != null && D.start_equity ? D.equity - D.start_equity : null;
+  const day = D.equity != null && D.day_start_equity ? (D.equity / D.day_start_equity - 1) * 100 : null;
+  const cfg = D.config || {};
+  $("kpis").innerHTML =
+    kpi("Equity", usd(D.equity), `free margin ${usd(D.free)} USDT`) +
+    kpi("Total P/L", signed(total), D.start_equity ? `since start (${usd(D.start_equity, 0)})` : "", cls(total)) +
+    kpi("Today", day == null ? "–" : (day >= 0 ? "+" : "") + day.toFixed(2) + "%", `limit -${((cfg.FUT_MAX_DAILY_LOSS || .03) * 100).toFixed(0)}%`, cls(day)) +
+    kpi("Open", `${pos.length} / ${cfg.FUT_MAX_OPEN_POSITIONS ?? 5}`, `unrealized ${signed(upnl)}`, cls(upnl)) +
+    kpi("Closed trades", D.n_trades, D.win_rate == null ? "win rate –" : `win rate ${D.win_rate.toFixed(0)}%`) +
+    kpi("Realized", signed(D.realized), `${(D.sum_R >= 0 ? "+" : "") + (D.sum_R || 0).toFixed(1)} R total`, cls(D.realized));
+
+  // equity chart
+  const h = D.equity_history || [];
+  if (h.length < 2) { $("chart").innerHTML = `<text x="400" y="125" fill="#8b98a8" text-anchor="middle" font-size="14">a point is added every hour</text>`; $("eqRange").textContent = ""; }
+  else {
+    const vs = h.map(x => x[1]), lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
+    const pts = h.map((x, i) => [i / (h.length - 1) * 800, 225 - (x[1] - lo) / span * 210]);
+    const col = vs.at(-1) >= vs[0] ? "#2ebd85" : "#f0565a";
+    $("chart").innerHTML = `<polyline fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts.map(p => p.join(",")).join(" ")}"/>`;
+    $("eqRange").textContent = `${usd(lo, 0)} – ${usd(hi, 0)} USDT`;
+  }
+
+  $("strategy").innerHTML = `<ul class="rules">
+    <li><b>Supertrend(${cfg.FUT_ST_PERIOD}, ${cfg.FUT_ST_MULT})</b> on ${cfg.FUT_TIMEFRAME} candles, ${D.symbols?.length || cfg.FUT_TOP_N} coins</li>
+    <li><b>LONG</b> when the line flips green · <b>SHORT</b> when it flips red</li>
+    <li><b>Exit</b> when it flips back (may reverse at once), or after ${cfg.FUT_MAX_HOURS}h</li>
+    <li><b>Stop-loss</b> ${cfg.FUT_STOP_ATR} × ATR, checked by the bot every minute</li>
+    <li><b>Risk</b> ${(cfg.FUT_RISK_PER_TRADE * 100).toFixed(2)}% per trade · ${cfg.FUT_LEVERAGE}× isolated · max ${cfg.FUT_MAX_OPEN_POSITIONS} open</li></ul>
+    <div class="warn">Orders are simulated on live Binance public prices (fees, slippage and funding included). Experiment: backtest +38% / +30% but drawdowns 73–130% at 1% risk, and nearby settings lost.</div>`;
+
+  $("posCount").textContent = pos.length ? `${pos.length} open` : "";
+  $("positions").innerHTML = !pos.length ? `<div class="empty">No open positions – waiting for a Supertrend flip</div>` :
+    `<table><tr><th>Coin</th><th>Side</th><th class="num">Size</th><th class="num">Entry</th><th class="num">Mark</th><th class="num">Stop</th><th class="num">Liq.</th><th class="num">Unrealized</th><th class="num">Risk</th><th>Opened</th></tr>` +
+    pos.map(([s, p]) => `<tr><td class="sym">${esc(coin(s))}</td><td class="l"><span class="pill ${p.dir === 1 ? "long" : "short"}">${p.dir === 1 ? "LONG" : "SHORT"}</span></td>
+      <td class="num">${p.amount}</td><td class="num">${price(p.entry)}</td><td class="num">${price(p.mark)}</td><td class="num">${price(p.stop)}</td><td class="num">${price(p.liq)}</td>
+      <td class="num ${cls(p.upnl)}">${signed(p.upnl)}</td><td class="num">${usd(p.risk_usdt)}</td><td>${t(p.opened_at)}</td></tr>`).join("") + `</table>`;
+
+  const tr = D.trades || [];
+  $("trades").innerHTML = !tr.length ? `<div class="empty">No closed trades yet</div>` :
+    `<table><tr><th>Closed</th><th>Coin</th><th>Side</th><th class="num">Entry</th><th class="num">Exit</th><th class="num">P/L</th><th class="num">R</th><th>Reason</th></tr>` +
+    tr.map(x => `<tr><td>${t(x.closed)}</td><td class="sym">${esc(coin(x.symbol))}</td><td class="l"><span class="pill ${x.dir === "LONG" ? "long" : "short"}">${x.dir}</span></td>
+      <td class="num">${price(x.entry)}</td><td class="num">${price(x.exit)}</td><td class="num ${cls(x.pnl)}">${signed(x.pnl)}</td><td class="num ${cls(x.R)}">${x.R}</td><td class="l">${esc(x.reason)}</td></tr>`).join("") + `</table>`;
+
+  $("log").innerHTML = (D.log || []).map(l => {
+    const lvl = (l.match(/ (INFO|WARNING|ERROR) /) || [])[1] || "";
+    const trade = / (OPEN|CLOSE) /.test(l) ? " trade" : "";
+    return `<span class="${lvl}${trade}">${esc(l)}</span>`;
+  }).join("\n") || "(no log yet)";
+}
+
+async function refresh() {
+  try { render(await (await fetch("/api/futures")).json()); }
+  catch (e) { $("botStatus").textContent = "dashboard server not reachable"; $("dot").className = "dot off"; }
+}
+refresh();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>

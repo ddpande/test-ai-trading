@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading Bot Monitor</title>
+<style>
+  :root {
+    --bg: #0b0e13; --panel: #121821; --panel2: #18202b; --line: #232d3a;
+    --text: #e6edf3; --muted: #8b98a8; --green: #2ebd85; --red: #f0565a;
+    --amber: #e8b339; --blue: #4c9ffe;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 18px; padding: 14px 24px; flex-wrap: wrap;
+           border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: var(--panel2);
+         color: var(--amber); border: 1px solid #3b3220; font-weight: 600; letter-spacing: .5px; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.on { background: var(--green); animation: pulse 2s infinite; }
+  .dot.off { background: var(--red); }
+  .dot.wait { background: var(--amber); }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(46,189,133,.6); } 70% { box-shadow: 0 0 0 7px rgba(46,189,133,0); } 100% { box-shadow: 0 0 0 0 rgba(46,189,133,0); } }
+  .spacer { flex: 1; }
+  .updated { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+
+  main { padding: 20px 24px 40px; max-width: 1500px; margin: 0 auto; display: grid; gap: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .kpi .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; display: flex; gap: 6px; align-items: center; }
+  .kpi .value { font: 600 22px/1.3 var(--mono); margin-top: 4px; }
+  .kpi .sub { color: var(--muted); font-size: 12px; margin-top: 2px; font-family: var(--mono); }
+  .live-tag { font-size: 9px; color: var(--green); border: 1px solid rgba(46,189,133,.4); border-radius: 3px; padding: 0 4px; letter-spacing: .8px; }
+  .pos { color: var(--green); } .neg { color: var(--red); }
+
+  .grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .card h2 { margin: 0; font-size: 13px; font-weight: 600; padding: 12px 16px; border-bottom: 1px solid var(--line);
+             display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .card h2 small { color: var(--muted); font-weight: 400; }
+  .card .body { padding: 12px 16px; }
+  .empty { color: var(--muted); padding: 24px 16px; text-align: center; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 8px 12px;
+       border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 8px 12px; border-bottom: 1px solid var(--line); font-family: var(--mono); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td.l { font-family: inherit; }
+  .num { text-align: right; }
+  .sym { font-weight: 600; font-family: inherit; }
+  .pill { font-size: 11px; padding: 1px 7px; border-radius: 10px; font-family: inherit; }
+  .pill.buy { background: rgba(46,189,133,.15); color: var(--green); }
+  .pill.sell { background: rgba(240,86,90,.15); color: var(--red); }
+
+  .range { position: relative; height: 6px; background: linear-gradient(90deg, rgba(240,86,90,.35), rgba(46,189,133,.35));
+           border-radius: 3px; min-width: 120px; }
+  .range i { position: absolute; top: -3px; width: 3px; height: 12px; background: var(--text); border-radius: 1px; transition: left .3s; }
+  .range-labels { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 3px; }
+
+  .watch { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; padding: 12px; }
+  .coin { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+  .coin.held { border-color: var(--blue); }
+  .coin .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .coin .name { font-weight: 600; }
+  .coin .price { font-family: var(--mono); font-size: 13px; padding: 0 3px; border-radius: 3px; }
+  .coin .chg { font-family: var(--mono); font-size: 11px; text-align: right; }
+  .coin svg { display: block; width: 100%; height: 36px; margin: 6px 0; }
+  .coin .meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .rsi-low { color: var(--green); } .rsi-high { color: var(--red); }
+  .flash-up { animation: fu .8s ease-out; } .flash-down { animation: fd .8s ease-out; }
+  @keyframes fu { from { background: rgba(46,189,133,.45); } to { background: transparent; } }
+  @keyframes fd { from { background: rgba(240,86,90,.45); } to { background: transparent; } }
+
+  #chart { width: 100%; height: 240px; display: block; }
+  .rules { margin: 0; padding-left: 18px; font-size: 13px; }
+  .rules li { margin: 4px 0; }
+  .rules b { color: var(--text); }
+  .rules .k { color: var(--muted); }
+  .log { font: 12px/1.6 var(--mono); max-height: 320px; overflow: auto; padding: 10px 16px; margin: 0;
+         white-space: pre-wrap; word-break: break-all; color: #b8c4d2; }
+  .log .WARNING { color: var(--amber); } .log .ERROR { color: var(--red); } .log .trade { color: var(--blue); }
+  .note { color: var(--muted); font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Trading Bot Monitor</h1>
+  <span class="tag">TESTNET · PAPER</span>
+  <div class="status" title="Is the trading bot process running?"><span class="dot" id="dot"></span><span id="botStatus">connecting…</span></div>
+  <div class="status" title="New buys are only allowed while BTC is above its 200-candle EMA"><span class="dot" id="btcDot"></span><span id="btcStatus">BTC filter…</span></div>
+  <div class="status" title="Live prices streamed from Binance"><span class="dot" id="feedDot"></span><span id="feedStatus">price feed…</span></div>
+  <div class="status" title="Instant updates when the bot writes to its log"><span class="dot" id="pushDot"></span><span id="pushStatus">bot events…</span></div>
+  <div class="spacer"></div>
+  <a href="/futures" style="color:var(--blue);font-size:13px;text-decoration:none">Futures bot →</a>
+  <div class="updated" id="clock"></div>
+</header>
+
+<main>
+  <section class="kpis" id="kpis"></section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Equity <small id="eqRange"></small></h2>
+      <svg id="chart" viewBox="0 0 800 240" preserveAspectRatio="none"></svg>
+    </div>
+    <div class="card">
+      <h2>Strategy</h2>
+      <div class="body" id="strategy"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Open positions <small id="posCount"></small></h2>
+    <div id="positions"></div>
+  </section>
+
+  <section class="card">
+    <h2>Watchlist <small>live price · 24h change · EMA 20/50 trend · RSI (DIP = buy zone) · last 48 candles</small></h2>
+    <div class="watch" id="watch"></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Recent trades <small>last 50</small></h2>
+      <div id="trades"></div>
+    </div>
+    <div class="card">
+      <h2>Bot log <small>last 80 lines</small></h2>
+      <pre class="log" id="log"></pre>
+    </div>
+  </section>
+
+  <p class="note">Read-only. This page can't place or cancel orders. Prices stream live from the Binance testnet, and bot events appear the moment they're logged.</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const usd = (v, d = 2) => v == null || isNaN(v) ? "–" : v.toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
+const signed = v => v == null || isNaN(v) ? "–" : (v >= 0 ? "+" : "") + usd(v);
+const cls = v => v == null ? "" : v >= 0 ? "pos" : "neg";
+const price = v => v == null ? "–" : v >= 1000 ? usd(v, 2) : v >= 1 ? usd(v, 4) : Number(v.toPrecision(4)).toString();
+const key = sym => sym.replace("/", "");                 // "BTC/USDT" -> "BTCUSDT"
+
+let D = null;                 // last snapshot from the server
+const live = {};              // "BTC/USDT" -> {price, open}
+const shown = {};             // last price drawn per coin, for the flash direction
+let dirty = new Set(), ticks = 0, lastChart = 0;
+
+/* ---------- live values ---------- */
+const lp = (sym, fallback) => live[sym]?.price ?? fallback;
+
+function liveEquity() {
+  if (!D) return null;
+  if (D.cash_usdt == null) return D.summary.equity;
+  return D.cash_usdt + D.positions.reduce((s, p) => s + p.amount * lp(p.symbol, p.price ?? p.entry), 0);
+}
+
+/* ---------- rendering ---------- */
+function kpi(label, value, sub = "", c = "", isLive = false) {
+  return `<div class="kpi"><div class="label">${label}${isLive ? '<span class="live-tag">LIVE</span>' : ""}</div>
+    <div class="value ${c}">${value}</div><div class="sub">${sub}</div></div>`;
+}
+
+function renderKpis() {
+  const s = D.summary, eq = liveEquity();
+  const total = s.start_equity ? eq - s.start_equity : null;
+  const today = D.summary.day_start_equity ? eq - s.day_start_equity : null;
+  const unreal = D.positions.reduce((a, p) => a + p.amount * (lp(p.symbol, p.entry) - p.entry), 0);
+  $("kpis").innerHTML =
+    kpi("Equity", usd(eq), "USDT", "", true) +
+    kpi("Total P&L", signed(total), total == null ? "" : signed(total / s.start_equity * 100) + "%", cls(total), true) +
+    kpi("Today", signed(today), today == null ? "" : signed(today / s.day_start_equity * 100) + "% · limit -" + D.config.daily_loss * 100 + "%", cls(today), true) +
+    kpi("Unrealized P&L", signed(unreal), `${s.open_positions} / ${D.config.max_open} positions open`, cls(unreal), true) +
+    kpi("Realized P&L", signed(s.realized_pnl), `${s.closed_trades} closed trades`, cls(s.realized_pnl)) +
+    kpi("Win rate", s.win_rate == null ? "–" : s.win_rate.toFixed(1) + "%", "");
+}
+
+function renderChart() {
+  const curve = [...D.equity_curve];
+  const eq = liveEquity();
+  if (eq != null) curve.push({t: "now", equity: eq, live: true});
+  const svg = $("chart");
+  if (curve.length < 2) {
+    svg.innerHTML = `<text x="400" y="125" text-anchor="middle" fill="#8b98a8" font-size="14">Not enough data yet. One point is added each candle.</text>`;
+    return;
+  }
+  const W = 800, H = 240, P = 12;
+  const ys = curve.map(p => p.equity);
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  if (hi - lo < 1) { lo -= 5; hi += 5; }
+  const x = i => P + i * (W - 2 * P) / (curve.length - 1);
+  const y = v => H - P - (v - lo) * (H - 2 * P) / (hi - lo);
+  const hist = curve.slice(0, -1).map((p, i) => `${x(i).toFixed(1)},${y(p.equity).toFixed(1)}`).join(" ");
+  const n = curve.length - 1;
+  const col = ys[n] >= ys[0] ? "#2ebd85" : "#f0565a";
+  const grid = [0.25, 0.5, 0.75].map(f => `<line x1="0" x2="${W}" y1="${H*f}" y2="${H*f}" stroke="#232d3a" stroke-dasharray="3 4"/>`).join("");
+  svg.innerHTML = `${grid}
+    <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".25"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
+    <polygon points="${x(0)},${H} ${hist} ${x(n)},${y(ys[n])} ${x(n)},${H}" fill="url(#g)"/>
+    <polyline points="${hist}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <line x1="${x(n-1)}" y1="${y(ys[n-1])}" x2="${x(n)}" y2="${y(ys[n])}" stroke="${col}" stroke-width="2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
+    <circle cx="${x(n)}" cy="${y(ys[n])}" r="4" fill="${col}"/>`;
+  $("eqRange").textContent = `since ${curve[0].t.slice(0,16)} · low ${usd(Math.min(...ys))} · high ${usd(Math.max(...ys))} · dashed = live`;
+}
+
+function renderStrategy() {
+  const c = D.config;
+  $("strategy").innerHTML = `<ol class="rules">
+    <li><b>Watch</b> <span class="k">the ${D.watchlist.length} most-traded USDT coins, ${esc(c.timeframe)} candles</span></li>
+    <li><b>Buy the dip</b> <span class="k">when RSI(${c.rsi_period}) &lt; ${c.rsi_entry} on a closed candle</span></li>
+    <li><b>BTC filter</b> <span class="k">${c.btc_filter ? `only buy while BTC is above its ${c.btc_ema}-candle EMA` : "off"}</span></li>
+    <li><b>Take-profit</b> <span class="k">${c.target_mult}× ATR above entry</span></li>
+    <li><b>Stop-loss</b> <span class="k">${c.stop_mult}× ATR below entry, placed on Binance</span></li>
+    <li><b>Time limit</b> <span class="k">sell after ${c.max_hours} hours</span></li>
+    <li><b>Size</b> <span class="k">lose ${c.risk * 100}% of equity if the stop is hit</span></li>
+    <li><b>Limits</b> <span class="k">max ${c.max_open} coins at once, stop for the day at -${c.daily_loss * 100}%</span></li>
+  </ol>`;
+}
+
+function renderPositions() {
+  const rows = D.positions;
+  $("posCount").textContent = `${rows.length} of ${D.config.max_open}`;
+  if (!rows.length) { $("positions").innerHTML = `<div class="empty">No open positions. Waiting for a buy signal.</div>`; return; }
+  $("positions").innerHTML = `<table><tr><th>Coin</th><th class="num">Amount</th><th class="num">Entry</th><th class="num">Now</th>
+    <th class="num">P&L</th><th>Stop → Target</th><th class="num">Time left</th></tr>` + rows.map(p => {
+      const left = p.opened_at ? D.config.max_hours * 3600 - (Date.now() / 1000 - p.opened_at) : null;
+      const leftTxt = left == null ? "–" : left <= 0 ? "closing" : `${Math.floor(left / 3600)}h ${Math.floor(left % 3600 / 60)}m`;
+      const now = lp(p.symbol, p.price);
+      const pnl = now == null ? null : (now - p.entry) * p.amount;
+      const pct = now == null ? null : (now / p.entry - 1) * 100;
+      const at = now == null ? null : Math.max(0, Math.min(100, (now - p.stop) / (p.target - p.stop) * 100));
+      return `<tr><td class="sym">${esc(p.symbol)}</td><td class="num">${p.amount}</td><td class="num">${price(p.entry)}</td>
+        <td class="num">${price(now)}</td>
+        <td class="num ${cls(pnl)}">${signed(pnl)}<br><small>${pct == null ? "" : signed(pct) + "%"}</small></td>
+        <td><div class="range">${at == null ? "" : `<i style="left:calc(${at}% - 1px)"></i>`}</div>
+            <div class="range-labels"><span>${price(p.stop)}</span><span>${price(p.target)}</span></div></td>
+        <td class="num">${leftTxt}</td></tr>`;
+    }).join("") + `</table>`;
+}
+
+function spark(vals) {
+  if (!vals || vals.length < 2) return "";
+  const lo = Math.min(...vals), hi = Math.max(...vals), r = hi - lo || 1;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * 100).toFixed(2)},${(34 - (v - lo) / r * 32).toFixed(2)}`).join(" ");
+  const up = vals[vals.length - 1] >= vals[0];
+  return `<svg viewBox="0 0 100 36" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${up ? "#2ebd85" : "#f0565a"}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function coinSeries(c) { return c.spark ? [...c.spark, lp(c.symbol, c.price)] : null; }
+
+function chg(sym) {
+  const l = live[sym];
+  if (!l || !l.open) return "";
+  const v = (l.price / l.open - 1) * 100;
+  return `<span class="${cls(v)}">${v >= 0 ? "+" : ""}${v.toFixed(2)}% 24h</span>`;
+}
+
+function renderWatch() {
+  const held = new Set(D.positions.map(p => p.symbol));
+  if (!D.watchlist.length) { $("watch").innerHTML = `<div class="empty">No coins yet. The bot picks them on its first run.</div>`; return; }
+  $("watch").innerHTML = D.watchlist.map(c => {
+    const name = esc(c.symbol.split("/")[0]), k = key(c.symbol);
+    if (c.error) return `<div class="coin"><div class="top"><span class="name">${name}</span></div><div class="meta">error: ${esc(c.error)}</div></div>`;
+    const up = c.trend === "up";
+    const dip = c.rsi < D.config.rsi_entry;
+    const rsiCls = dip ? "rsi-low" : c.rsi > 70 ? "rsi-high" : "";
+    return `<div class="coin ${held.has(c.symbol) ? "held" : ""}">
+      <div class="top"><span class="name">${name}${held.has(c.symbol) ? ' <span class="pill buy">held</span>' : ""}</span>
+        <span class="price" id="px-${k}">${price(lp(c.symbol, c.price))}</span></div>
+      <div class="chg" id="chg-${k}">${chg(c.symbol)}</div>
+      <div id="sp-${k}">${spark(coinSeries(c))}</div>
+      <div class="meta"><span class="${up ? "pos" : "neg"}">${up ? "▲" : "▼"} EMA ${c.ema_gap > 0 ? "+" : ""}${c.ema_gap}%</span><span class="${rsiCls}">${dip ? "DIP · " : ""}RSI ${c.rsi}</span></div>
+    </div>`;
+  }).join("");
+  D.watchlist.forEach(c => shown[c.symbol] = lp(c.symbol, c.price));
+}
+
+function renderTrades() {
+  const trades = D.trades;
+  if (!trades.length) { $("trades").innerHTML = `<div class="empty">No trades yet.</div>`; return; }
+  $("trades").innerHTML = `<table><tr><th>Time</th><th>Coin</th><th>Side</th><th class="num">Price</th><th>Reason</th><th class="num">P&L</th></tr>` +
+    trades.map(t => `<tr><td>${esc(t.time.slice(5, 16))}</td><td class="sym">${esc(t.symbol)}</td>
+      <td><span class="pill ${t.side === "BUY" ? "buy" : "sell"}">${t.side}</span></td>
+      <td class="num">${price(t.price)}</td><td class="l">${esc(t.reason)}</td>
+      <td class="num ${cls(t.pnl)}">${t.pnl == null ? "" : signed(t.pnl)}</td></tr>`).join("") + `</table>`;
+}
+
+function renderLog() {
+  const el = $("log");
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 30;
+  el.innerHTML = D.log.map(l => {
+    const c = / (WARNING|ERROR) /.exec(l)?.[1] || (/ INFO (BUY|SELL) | stop-loss was hit/.test(l) ? "trade" : "");
+    return `<span class="${c}">${esc(l)}</span>`;
+  }).join("\n");
+  if (atBottom) el.scrollTop = el.scrollHeight;
+}
+
+function renderAll() {
+  $("dot").className = "dot " + (D.bot.running ? "on" : "off");
+  $("botStatus").textContent = (D.bot.running ? "Bot running · " : "Bot stopped · ") + D.bot.detail;
+  const bf = D.btc_filter;
+  if (!D.config.btc_filter) { $("btcDot").className = "dot"; $("btcStatus").textContent = "BTC filter off"; }
+  else if (!bf) { $("btcDot").className = "dot wait"; $("btcStatus").textContent = "BTC filter: waiting for bot"; }
+  else {
+    $("btcDot").className = "dot " + (bf.ok ? "on" : "off");
+    $("btcStatus").textContent = bf.ok ? "BTC uptrend · buying allowed" : `BTC below EMA${D.config.btc_ema} · no new buys`;
+  }
+  renderKpis(); renderChart(); renderStrategy(); renderPositions(); renderWatch(); renderTrades(); renderLog();
+}
+
+/* ---------- server snapshot (on load, on bot events, every 30s as a fallback) ---------- */
+let refreshTimer = null;
+async function refresh() {
+  try {
+    D = await (await fetch("/api/status")).json();
+    renderAll();
+    connectFeed();
+  } catch (e) {
+    $("dot").className = "dot off";
+    $("botStatus").textContent = "Dashboard server not reachable";
+  }
+}
+const refreshSoon = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 300); };
+
+function connectPush() {
+  const es = new EventSource("/api/stream");
+  es.onopen = () => { $("pushDot").className = "dot on"; $("pushStatus").textContent = "bot events live"; };
+  es.addEventListener("update", refreshSoon);
+  es.onerror = () => { $("pushDot").className = "dot wait"; $("pushStatus").textContent = "bot events reconnecting…"; };
+}
+
+/* ---------- live prices: Binance testnet WebSocket ---------- */
+let ws = null, wsKey = "", wsDelay = 1000;
+function connectFeed() {
+  const syms = [...new Set([...D.watchlist.map(c => c.symbol), ...D.positions.map(p => p.symbol)])].sort();
+  const k = syms.join(",");
+  if (!syms.length || (k === wsKey && ws && ws.readyState <= 1)) return;
+  if (ws) { ws.onclose = null; ws.close(); }
+  wsKey = k;
+  const bySym = Object.fromEntries(syms.map(s => [key(s), s]));
+  const streams = syms.map(s => key(s).toLowerCase() + "@miniTicker").join("/");
+  ws = new WebSocket("wss://stream.testnet.binance.vision/stream?streams=" + streams);
+  $("feedDot").className = "dot wait"; $("feedStatus").textContent = "price feed connecting…";
+  ws.onopen = () => { wsDelay = 1000; };
+  ws.onmessage = ev => {
+    const d = JSON.parse(ev.data).data;
+    const sym = bySym[d.s];
+    if (!sym) return;
+    live[sym] = {price: +d.c, open: +d.o};
+    dirty.add(sym); ticks++;
+  };
+  ws.onclose = () => {
+    $("feedDot").className = "dot off"; $("feedStatus").textContent = "price feed reconnecting…";
+    setTimeout(() => { wsKey = ""; connectFeed(); }, wsDelay);
+    wsDelay = Math.min(wsDelay * 2, 30000);
+  };
+}
+
+/* ---------- draw live updates 4x per second ---------- */
+setInterval(() => {
+  if (!D || !dirty.size) return;
+  for (const sym of dirty) {
+    const k = key(sym), el = $("px-" + k);
+    if (!el) continue;
+    const now = live[sym].price, before = shown[sym];
+    if (now !== before) {
+      el.textContent = price(now);
+      el.classList.remove("flash-up", "flash-down"); void el.offsetWidth;
+      if (before != null) el.classList.add(now > before ? "flash-up" : "flash-down");
+      shown[sym] = now;
+    }
+    $("chg-" + k).innerHTML = chg(sym);
+    const c = D.watchlist.find(w => w.symbol === sym);
+    if (c) $("sp-" + k).innerHTML = spark(coinSeries(c));
+  }
+  dirty.clear();
+  renderKpis(); renderPositions();
+  if (Date.now() - lastChart > 2000) { renderChart(); lastChart = Date.now(); }
+}, 250);
+
+setInterval(() => {
+  $("clock").textContent = new Date().toLocaleTimeString();
+  if (ws && ws.readyState === 1) {
+    $("feedDot").className = "dot on";
+    $("feedStatus").textContent = `live prices · ${ticks} updates/s`;
+  }
+  ticks = 0;
+}, 1000);
+
+refresh();
+connectPush();
+setInterval(refresh, 30000);
+</script>
+</body>
+</html>
