@@ -1,6 +1,10 @@
 ccxt>=4.3
 backtrader==1.9.78.123
-pandas>=2.0
+pandas>=2.0,<3
 python-dotenv>=1.0
-matplotlib==3.7.5
 flask>=3.0
+
+# Optional extras (not needed for the bots or the dashboard):
+#   pip install "matplotlib==3.7.5"   charts for: python backtest/run_backtest.py --plot
+#                                     (backtrader's charts need this old version; it only installs on Python <= 3.12)
+#   pip install scikit-learn          for: python backtest/futures_research.py

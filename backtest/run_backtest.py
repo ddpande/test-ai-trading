@@ -62,7 +62,10 @@ def backtest(df: pd.DataFrame, btc: pd.DataFrame, verbose: bool, plot: bool,
 
     strat = cerebro.run()[0]
     if plot:
-        cerebro.plot(style="candlestick")
+        try:
+            cerebro.plot(style="candlestick")
+        except ImportError:
+            print('  (--plot needs matplotlib: pip install "matplotlib==3.7.5", Python 3.12 or older)')
     t = strat.analyzers.trades.get_analysis()
     closed = t.get("total", {}).get("closed", 0)
     won = t.get("won", {}).get("total", 0)
