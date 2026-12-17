@@ -2,6 +2,7 @@
 import pandas as pd
 
 import config
+from strategy.popular import atr as wilder_atr, supertrend
 
 
 def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
@@ -66,3 +67,14 @@ def latest_signal(df: pd.DataFrame) -> dict:
         "target": float(last.close + config.TARGET_ATR_MULT * last.atr),
         "rsi": float(last.rsi),
     }
+
+
+def supertrend_signal(df: pd.DataFrame) -> dict:
+    """Supertrend(SPOT_ST_PERIOD, SPOT_ST_MULT) on the last *closed* candle (same code as the backtest).
+    action 'buy' = the line flipped up on this candle; trend = direction since the last flip."""
+    up, dn, _, _ = supertrend(df, config.SPOT_ST_PERIOD, config.SPOT_ST_MULT)
+    flips = up.astype(int) - dn.astype(int)
+    flips = flips[flips != 0]
+    trend = "up" if len(flips) and flips.iloc[-1] == 1 else "down" if len(flips) else "unknown"
+    return {"action": "buy" if bool(up.iloc[-1]) else "hold", "trend": trend,
+            "atr": float(wilder_atr(df, 14).iloc[-1]), "close": float(df["close"].iloc[-1])}

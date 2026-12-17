@@ -19,7 +19,20 @@ MAX_POSITION_PCT = 0.95     # never put more than 95% of cash into one position
 FEE_RATE = 0.001            # Binance spot taker fee 0.1%
 MAX_DAILY_LOSS = 0.03       # paper/live trader stops for the day after -3%
 
-# Strategy (live bot): dip-buying, optionally with a BTC market filter
+# Spot bot strategy: "supertrend" (below) or "dip" (the RSI dip-buying rules after it)
+#   supertrend: Supertrend(14, 3.5) on 1h, LONG ONLY (spot cannot short)
+#     BUY  when the Supertrend line flips up on a closed candle
+#     SELL when it is pointing down again, at the 2 x ATR stop-loss (on Binance), or after 7 days
+#     Backtest Dec 2024-Dec 2026 (backtest/supertrend_spot_test.py, 20 spot coins, 0.3% round
+#     trip, 1% risk): +45% / -6%, max drawdown 135%, 11 of 25 months positive. Weak: experiment only.
+#     The BTC filter is not used (it made the backtest worse: +131% / -117%).
+SPOT_STRATEGY = "supertrend"
+SPOT_ST_PERIOD = 14
+SPOT_ST_MULT = 3.5
+SPOT_ST_STOP_ATR = 2.0
+SPOT_ST_MAX_HOURS = 168
+
+# Strategy "dip": dip-buying, optionally with a BTC market filter
 #   BUY  when RSI(14) < 30 on a closed candle (AND, if BTC_FILTER, BTC is above its 200-candle EMA)
 #   SELL at +1.5 ATR (take-profit), -3 ATR (stop-loss on Binance), or after 48 hours
 # Backtest Dec 2024-Dec 2026: won 63-70% of trades, but about -1%/year after fees.
@@ -49,17 +62,19 @@ BACKTEST_DAYS = 365
 
 # ---------------------------------------------------------------------------
 # FUTURES paper bot (execution/futures_paper_trader.py) - LOCAL simulation on Binance public prices
-#   Supertrend(10, 3) on 1h candles, long AND short:
+#   Supertrend(14, 3.5) on 1h candles, long AND short:
 #   LONG  when the Supertrend line flips green (close above it), SHORT when it flips red
 #   EXIT  when it flips back (and may reverse straight away), stop-loss 2 x ATR on the exchange,
 #         close after 7 days at the latest
-# Backtest Dec 2024-Dec 2026 (50 coins): +38% / +30% at 1% risk, but drawdowns 73% / 130%
-# and neighbouring settings lose -> experiment only. Risk is cut to 0.25% per trade.
+# Backtest Dec 2024-Dec 2026 (backtest/monthly4_test.py, 49 coins, fees + funding, 1% risk):
+#   14/3.5: +21% / +76%, max drawdown 75%, worst month -33%, only 12 of 25 months positive.
+#   (10/3 was +26% / +31% with a 187% drawdown.) Setting picked after seeing both years ->
+#   experiment only. Risk is cut to 0.25% per trade.
 FUT_TOP_N = 50                  # most-traded crypto perpetuals (no stock/gold contracts)
 FUT_MIN_QUOTE_VOLUME = 20e6     # skip coins with < 20M USDT daily volume
 FUT_TIMEFRAME = "1h"
-FUT_ST_PERIOD = 10
-FUT_ST_MULT = 3.0
+FUT_ST_PERIOD = 14
+FUT_ST_MULT = 3.5
 FUT_STOP_ATR = 2.0
 FUT_MAX_HOURS = 168
 FUT_RISK_PER_TRADE = 0.0025     # 0.25% of equity lost if the stop is hit

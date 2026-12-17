@@ -212,6 +212,18 @@ function renderChart() {
 
 function renderStrategy() {
   const c = D.config;
+  if (c.strategy === "supertrend") {
+    $("strategy").innerHTML = `<ol class="rules">
+    <li><b>Watch</b> <span class="k">the ${D.watchlist.length} most-traded USDT coins, ${esc(c.timeframe)} candles</span></li>
+    <li><b>Buy</b> <span class="k">when the Supertrend(${c.st_period}, ${c.st_mult}) line flips up on a closed candle (long only)</span></li>
+    <li><b>Sell</b> <span class="k">when the Supertrend points down again</span></li>
+    <li><b>Stop-loss</b> <span class="k">${c.st_stop}× ATR below entry, placed on Binance</span></li>
+    <li><b>Time limit</b> <span class="k">sell after ${c.st_hours} hours</span></li>
+    <li><b>Size</b> <span class="k">lose ${c.risk * 100}% of equity if the stop is hit</span></li>
+    <li><b>Limits</b> <span class="k">max ${c.max_open} coins at once, stop for the day at -${c.daily_loss * 100}%</span></li>
+  </ol>`;
+    return;
+  }
   $("strategy").innerHTML = `<ol class="rules">
     <li><b>Watch</b> <span class="k">the ${D.watchlist.length} most-traded USDT coins, ${esc(c.timeframe)} candles</span></li>
     <li><b>Buy the dip</b> <span class="k">when RSI(${c.rsi_period}) &lt; ${c.rsi_entry} on a closed candle</span></li>
@@ -230,17 +242,18 @@ function renderPositions() {
   if (!rows.length) { $("positions").innerHTML = `<div class="empty">No open positions. Waiting for a buy signal.</div>`; return; }
   $("positions").innerHTML = `<table><tr><th>Coin</th><th class="num">Amount</th><th class="num">Entry</th><th class="num">Now</th>
     <th class="num">P&L</th><th>Stop → Target</th><th class="num">Time left</th></tr>` + rows.map(p => {
-      const left = p.opened_at ? D.config.max_hours * 3600 - (Date.now() / 1000 - p.opened_at) : null;
+      const maxH = D.config.strategy === "supertrend" ? D.config.st_hours : D.config.max_hours;
+      const left = p.opened_at ? maxH * 3600 - (Date.now() / 1000 - p.opened_at) : null;
       const leftTxt = left == null ? "–" : left <= 0 ? "closing" : `${Math.floor(left / 3600)}h ${Math.floor(left % 3600 / 60)}m`;
       const now = lp(p.symbol, p.price);
       const pnl = now == null ? null : (now - p.entry) * p.amount;
       const pct = now == null ? null : (now / p.entry - 1) * 100;
-      const at = now == null ? null : Math.max(0, Math.min(100, (now - p.stop) / (p.target - p.stop) * 100));
+      const at = now == null || !p.target ? null : Math.max(0, Math.min(100, (now - p.stop) / (p.target - p.stop) * 100));
       return `<tr><td class="sym">${esc(p.symbol)}</td><td class="num">${p.amount}</td><td class="num">${price(p.entry)}</td>
         <td class="num">${price(now)}</td>
         <td class="num ${cls(pnl)}">${signed(pnl)}<br><small>${pct == null ? "" : signed(pct) + "%"}</small></td>
         <td><div class="range">${at == null ? "" : `<i style="left:calc(${at}% - 1px)"></i>`}</div>
-            <div class="range-labels"><span>${price(p.stop)}</span><span>${price(p.target)}</span></div></td>
+            <div class="range-labels"><span>${price(p.stop)}</span><span>${p.target ? price(p.target) : "exit on flip"}</span></div></td>
         <td class="num">${leftTxt}</td></tr>`;
     }).join("") + `</table>`;
 }

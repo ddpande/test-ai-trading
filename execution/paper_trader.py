@@ -1,6 +1,11 @@
 """Multi-coin paper trader for the Binance Spot TESTNET (fake money).
 
-Strategy: 1h dip-buying with a BTC market filter (settings in config.py)
+Strategy (config.SPOT_STRATEGY, settings in config.py):
+  "supertrend" (default): Supertrend(14, 3.5) on 1h, long only
+  * BUY   when a coin's Supertrend line flips up on a closed 1h candle
+  * SELL  when the line points down again (checked every closed candle), at the 2 x ATR stop-loss
+          order on Binance, or after 7 days
+  "dip": 1h dip-buying with a BTC market filter
   * BUY   when a coin's RSI(14) < 30 on a closed 1h candle, and BTC is above its 200-candle EMA
   * SELL  at +1.5 ATR (take-profit), -3 ATR (stop-loss order on Binance), or after 48 hours
 
@@ -37,7 +42,10 @@ sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
 from data.universe import pick_symbols  # noqa: E402
 from risk.position import position_size  # noqa: E402
-from strategy.signals import btc_uptrend, dip_signal  # noqa: E402
+from strategy.signals import btc_uptrend, dip_signal, supertrend_signal  # noqa: E402
+
+USE_ST = config.SPOT_STRATEGY == "supertrend"
+MAX_HOURS = config.SPOT_ST_MAX_HOURS if USE_ST else config.DIP_MAX_HOURS
 
 LOG_DIR = ROOT / "logs"
 LOG_DIR.mkdir(exist_ok=True)
@@ -162,10 +170,10 @@ def manage_positions(ex, state: dict) -> None:
                 log.warning("%s stop order was cancelled outside the bot - selling.", symbol)
                 sell_own_coins(ex, symbol, pos["amount"], "stop missing")
                 del state["positions"][symbol]
-            elif price >= pos["target"]:
+            elif pos.get("target") and price >= pos["target"]:
                 exit_position(ex, state, symbol, "take-profit")
-            elif held_hours >= config.DIP_MAX_HOURS:
-                exit_position(ex, state, symbol, f"time limit {config.DIP_MAX_HOURS}h")
+            elif held_hours >= MAX_HOURS:
+                exit_position(ex, state, symbol, f"time limit {MAX_HOURS}h")
         except ccxt.BaseError as e:
             log.error("%s: %s", symbol, e)
         save_state(state)
@@ -173,21 +181,41 @@ def manage_positions(ex, state: dict) -> None:
 
 # ---------- entries: every closed candle ----------
 
-def try_entry(ex, state: dict, symbol: str, price: float, equity: float, cash: float) -> float:
-    """Open a position if the coin is in a dip. Returns the USDT spent."""
-    sig = dip_signal(closed_candles(ex, symbol))
-    if sig["action"] != "buy":
-        return 0.0
+def supertrend_exits(ex, state: dict) -> None:
+    """Every closed candle: sell positions whose Supertrend points down."""
+    for symbol in list(state["positions"]):
+        try:
+            sig = supertrend_signal(closed_candles(ex, symbol))
+            if sig["trend"] == "down":
+                exit_position(ex, state, symbol, "Supertrend flipped down")
+        except ccxt.BaseError as e:
+            log.error("%s: %s", symbol, e)
+        save_state(state)
 
-    stop = price - config.DIP_STOP_ATR * sig["atr"]
-    target = price + config.DIP_TARGET_ATR * sig["atr"]
-    if (target - price) / price < config.MIN_TARGET_PCT:
+
+def try_entry(ex, state: dict, symbol: str, price: float, equity: float, cash: float) -> float:
+    """Open a position on a buy signal. Returns the USDT spent."""
+    df = closed_candles(ex, symbol)
+    if USE_ST:
+        sig = supertrend_signal(df)
+        if sig["action"] != "buy":
+            return 0.0
+        stop, target = price - config.SPOT_ST_STOP_ATR * sig["atr"], None
+        why = "Supertrend flipped up"
+    else:
+        sig = dip_signal(df)
+        if sig["action"] != "buy":
+            return 0.0
+        stop = price - config.DIP_STOP_ATR * sig["atr"]
+        target = price + config.DIP_TARGET_ATR * sig["atr"]
+        why = "dip (RSI %.1f)" % sig["rsi"]
+    if target is not None and (target - price) / price < config.MIN_TARGET_PCT:
         log.info("%s dip (RSI %.1f) skipped: target only %.2f%% away, too small after fees",
                  symbol, sig["rsi"], (target - price) / price * 100)
         return 0.0
     if (price - stop) / price > config.MAX_STOP_PCT:
-        log.info("%s dip (RSI %.1f) skipped: stop would be %.1f%% away, too volatile",
-                 symbol, sig["rsi"], (price - stop) / price * 100)
+        log.info("%s %s skipped: stop would be %.1f%% away, too volatile",
+                 symbol, why, (price - stop) / price * 100)
         return 0.0
     slot_cash = min(cash, equity / config.MAX_OPEN_POSITIONS)
     size = position_size(equity, slot_cash, price, stop,
@@ -195,14 +223,15 @@ def try_entry(ex, state: dict, symbol: str, price: float, equity: float, cash: f
     amount = float(ex.amount_to_precision(symbol, size))
     min_cost = (ex.market(symbol)["limits"]["cost"] or {}).get("min") or 0
     if amount <= 0 or amount * price < max(min_cost, 10):
-        log.info("%s dip (RSI %.1f) but order too small (%s), skipping.", symbol, sig["rsi"], amount)
+        log.info("%s %s but order too small (%s), skipping.", symbol, why, amount)
         return 0.0
 
     order = ex.create_market_buy_order(symbol, amount)
     filled = float(order.get("filled") or amount)
     avg = float(order.get("average") or price)
-    log.info("BUY %s %s avg %s | RSI %.1f | stop %.6g | target %.6g | risk %.2f USDT",
-             filled, symbol, avg, sig["rsi"], stop, target, equity * config.RISK_PER_TRADE)
+    log.info("BUY %s %s avg %s | %s | stop %.6g | target %s | risk %.2f USDT",
+             filled, symbol, avg, why, stop, "%.6g" % target if target else "none (exit on flip)",
+             equity * config.RISK_PER_TRADE)
     try:
         stop_amount = float(ex.amount_to_precision(symbol, filled * (1 - config.FEE_RATE)))
         stop_id = place_stop(ex, symbol, stop_amount, stop)
@@ -234,11 +263,16 @@ def candle_step(ex, state: dict) -> None:
         state.update(day=today, day_start_equity=equity)
     day_pnl = equity / state["day_start_equity"] - 1
 
+    if USE_ST:
+        supertrend_exits(ex, state)
+
     btc_ok, btc_close, btc_ema = True, None, None
-    if config.BTC_FILTER:
+    if config.BTC_FILTER and not USE_ST:
         btc_ok, btc_close, btc_ema = btc_uptrend(closed_candles(ex, "BTC/USDT", limit=1000))
     state["btc_filter"] = {"ok": btc_ok, "close": btc_close, "ema": btc_ema}
-    if not config.BTC_FILTER:
+    if USE_ST:
+        filter_txt = "not used by Supertrend"
+    elif not config.BTC_FILTER:
         filter_txt = "disabled"
     elif btc_ok:
         filter_txt = "BTC above EMA%d, buying allowed" % config.BTC_FILTER_EMA
@@ -279,11 +313,17 @@ def main():
     ex = make_exchange(args.live)
     state = load_state()
     tf_sec = ex.parse_timeframe(config.TIMEFRAME)
-    log.info("Strategy: dip-buying RSI%d < %d, target +%.1f ATR, stop -%.1f ATR, max %dh, BTC filter %s | "
-             "%s candles, risk %.1f%%, max %d positions",
-             config.DIP_RSI_PERIOD, config.DIP_RSI_ENTRY, config.DIP_TARGET_ATR, config.DIP_STOP_ATR,
-             config.DIP_MAX_HOURS, "on" if config.BTC_FILTER else "off", config.TIMEFRAME,
-             config.RISK_PER_TRADE * 100, config.MAX_OPEN_POSITIONS)
+    if USE_ST:
+        log.info("Strategy: Supertrend(%d, %g) long only, stop -%.1f ATR, sell on down-flip or after %dh | "
+                 "%s candles, risk %.1f%%, max %d positions",
+                 config.SPOT_ST_PERIOD, config.SPOT_ST_MULT, config.SPOT_ST_STOP_ATR, MAX_HOURS,
+                 config.TIMEFRAME, config.RISK_PER_TRADE * 100, config.MAX_OPEN_POSITIONS)
+    else:
+        log.info("Strategy: dip-buying RSI%d < %d, target +%.1f ATR, stop -%.1f ATR, max %dh, BTC filter %s | "
+                 "%s candles, risk %.1f%%, max %d positions",
+                 config.DIP_RSI_PERIOD, config.DIP_RSI_ENTRY, config.DIP_TARGET_ATR, config.DIP_STOP_ATR,
+                 config.DIP_MAX_HOURS, "on" if config.BTC_FILTER else "off", config.TIMEFRAME,
+                 config.RISK_PER_TRADE * 100, config.MAX_OPEN_POSITIONS)
 
     last_candle = None
     while True:

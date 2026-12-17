@@ -1,4 +1,4 @@
-"""Futures PAPER trader (local simulation): Supertrend(10, 3) on 1h candles, long and short.
+"""Futures PAPER trader (local simulation): Supertrend(14, 3.5) on 1h candles (settings in config.py), long and short.
 
 No exchange account and no API keys: prices and candles come from Binance's PUBLIC futures
 market data, and every order is simulated on this PC. It cannot place real orders.
