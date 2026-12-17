@@ -21,6 +21,7 @@ from flask import Flask, Response, jsonify, send_from_directory
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
+from strategy.popular import supertrend_line  # noqa: E402
 from strategy.signals import add_indicators  # noqa: E402
 
 LOG_FILE = ROOT / "logs" / "trader.log"
@@ -219,6 +220,66 @@ def futures_status():
         "bot_config": state.get("config"),
         "log": lines,
     })
+
+
+# ---------------------------------------------------------------- futures watchlist
+_fut = {"ex": None, "time": 0, "data": [], "symbols": [], "sym_time": 0}
+_fut_lock = threading.Lock()
+
+
+def _fut_ex():
+    if _fut["ex"] is None:
+        _fut["ex"] = ccxt.binanceusdm({"enableRateLimit": True})   # public prices, same as the bot
+        _fut["ex"].load_markets()
+    return _fut["ex"]
+
+
+def fut_coin(symbol: str) -> dict:
+    """Supertrend state of one perpetual on its last closed candle."""
+    try:
+        ex = _fut_ex()
+        rows = ex.fetch_ohlcv(symbol, config.FUT_TIMEFRAME, limit=300)
+        df = pd.DataFrame(rows, columns=["timestamp", "open", "high", "low", "close", "volume"]).iloc[:-1]
+        trend, line = supertrend_line(df, config.FUT_ST_PERIOD, config.FUT_ST_MULT)
+        tr = trend.to_numpy()
+        changed = (tr[1:] != tr[:-1]).nonzero()[0]
+        bars = int(len(tr) - 1 - (changed[-1] + 1)) if len(changed) else None
+        last, ln = float(df.close.iloc[-1]), float(line.iloc[-1])
+        return {"symbol": symbol, "price": last, "trend": "up" if tr[-1] == 1 else "down",
+                "line": ln, "line_gap": round((ln / last - 1) * 100, 2), "bars_since_flip": bars,
+                "flip_now": bars == 0, "spark": [round(float(x), 8) for x in df.close.tail(48)]}
+    except Exception as e:  # noqa: BLE001
+        return {"symbol": symbol, "error": str(e)[:80]}
+
+
+@app.get("/api/futures/watchlist")
+def futures_watchlist():
+    """Supertrend direction for every coin the futures bot watches. Recomputed every 2 minutes."""
+    with _fut_lock:
+        symbols = []
+        try:
+            symbols = json.loads(FUT_STATE.read_text()).get("symbols") or []
+        except (FileNotFoundError, json.JSONDecodeError):
+            pass
+        if not symbols:                       # bot has not run yet: pick the coins the same way it would
+            if not _fut["symbols"] or time.time() - _fut["sym_time"] > 6 * 3600:
+                from data.futures import pick_futures_symbols
+                _fut["symbols"] = pick_futures_symbols(_fut_ex(), top_n=config.FUT_TOP_N,
+                                                       min_quote_volume=config.FUT_MIN_QUOTE_VOLUME)
+                _fut["sym_time"] = time.time()
+            symbols = _fut["symbols"]
+        if time.time() - _fut["time"] > 120 or {c["symbol"] for c in _fut["data"]} != set(symbols):
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                data = list(pool.map(fut_coin, symbols))
+            try:
+                tick = _fut_ex().fetch_tickers(symbols)
+                for c in data:
+                    t = tick.get(c["symbol"]) or {}
+                    c["change_24h"], c["last"] = t.get("percentage"), t.get("last")
+            except Exception:  # noqa: BLE001
+                pass
+            _fut["data"], _fut["time"] = data, time.time()
+        return jsonify({"coins": _fut["data"], "updated": _fut["time"]})
 
 
 @app.get("/api/status")

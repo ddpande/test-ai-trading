@@ -41,8 +41,8 @@ def cross_down(a, b):
 
 # ---------------- strategies ----------------
 
-def supertrend(df, n=10, mult=3.0):
-    """Supertrend(10, 3): go with the trend when the line flips."""
+def supertrend_line(df, n=10, mult=3.0):
+    """Supertrend trend (+1 / -1) and the line's price for every candle, as two Series."""
     a = atr(df, n).to_numpy()
     hl2 = ((df.high + df.low) / 2).to_numpy()
     c = df.close.to_numpy()
@@ -59,7 +59,13 @@ def supertrend(df, n=10, mult=3.0):
             trend[i] = -1
         else:
             trend[i] = trend[i - 1]
-    t = pd.Series(trend, index=df.index)
+    line = np.where(trend == 1, up, dn)
+    return pd.Series(trend, index=df.index), pd.Series(line, index=df.index)
+
+
+def supertrend(df, n=10, mult=3.0):
+    """Supertrend(10, 3): go with the trend when the line flips."""
+    t, _ = supertrend_line(df, n, mult)
     flip_up, flip_dn = (t == 1) & (t.shift() == -1), (t == -1) & (t.shift() == 1)
     return flip_up, flip_dn, flip_dn, flip_up
 

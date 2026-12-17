@@ -53,6 +53,20 @@
   .warn { color: var(--amber); font-size: 12px; margin-top: 10px; }
   .log { font: 12px/1.6 var(--mono); max-height: 320px; overflow: auto; padding: 10px 16px; margin: 0;
          white-space: pre-wrap; word-break: break-all; color: #b8c4d2; }
+  .watch { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; padding: 12px; }
+  .coin { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+  .coin.held { border-color: var(--blue); } .coin.flip { border-color: var(--amber); }
+  .coin .top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .coin .name { font-weight: 600; }
+  .coin .price { font-family: var(--mono); font-size: 13px; }
+  .coin .chg { font-family: var(--mono); font-size: 11px; text-align: right; }
+  .coin svg { display: block; width: 100%; height: 36px; margin: 6px 0; }
+  .coin .meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .pill.flipnew { background: rgba(232,179,57,.15); color: var(--amber); }
+  .watch-filter { font-weight: 400; display: flex; gap: 6px; }
+  .watch-filter button { background: var(--panel2); color: var(--muted); border: 1px solid var(--line); border-radius: 4px;
+                         font: 12px system-ui, sans-serif; padding: 1px 8px; cursor: pointer; }
+  .watch-filter button.on { color: var(--text); border-color: var(--blue); }
   .log .WARNING { color: var(--amber); } .log .ERROR { color: var(--red); } .log .trade { color: var(--blue); }
 </style>
 </head>
@@ -72,6 +86,9 @@
     <div class="card"><h2>Strategy</h2><div class="body" id="strategy"></div></div>
   </section>
   <section class="card"><h2>Open positions <small id="posCount"></small></h2><div class="scroll" id="positions"></div></section>
+  <section class="card"><h2><span>Watchlist <small id="watchInfo">Supertrend direction on the last closed candle · 24h change · last 48 candles</small></span>
+    <span class="watch-filter" id="watchFilter"><button data-f="all" class="on">All</button><button data-f="up">▲ Up</button><button data-f="down">▼ Down</button><button data-f="new">New flips</button></span></h2>
+    <div class="watch" id="watch"><div class="empty">loading coins…</div></div></section>
   <section class="grid2">
     <div class="card"><h2>Recent trades <small>last 50</small></h2><div class="scroll" id="trades"></div></div>
     <div class="card"><h2>Bot log <small>last 80 lines</small></h2><pre class="log" id="log"></pre></div>
@@ -150,12 +167,63 @@ function render(D) {
   }).join("\n") || "(no log yet)";
 }
 
+/* ---------- watchlist (refreshed every minute; the server recomputes every 2 minutes) ---------- */
+let W = null, held = {}, wFilter = "all";
+function spark(vals) {
+  if (!vals || vals.length < 2) return "";
+  const lo = Math.min(...vals), hi = Math.max(...vals), r = hi - lo || 1;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * 100).toFixed(2)},${(34 - (v - lo) / r * 32).toFixed(2)}`).join(" ");
+  const up = vals[vals.length - 1] >= vals[0];
+  return `<svg viewBox="0 0 100 36" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${up ? "#2ebd85" : "#f0565a"}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function renderWatch() {
+  if (!W) return;
+  const cs = W.coins || [];
+  if (!cs.length) { $("watch").innerHTML = `<div class="empty">No coins yet</div>`; return; }
+  const up = cs.filter(c => c.trend === "up").length, down = cs.filter(c => c.trend === "down").length;
+  const fresh = cs.filter(c => c.flip_now).length;
+  $("watchInfo").textContent = `${cs.length} coins · ${up} up · ${down} down · ${fresh} new flip${fresh === 1 ? "" : "s"} · updated ${new Date(W.updated * 1000).toLocaleTimeString()}`;
+  const show = cs.filter(c => wFilter === "all" || (wFilter === "new" ? c.flip_now : c.trend === wFilter));
+  $("watch").innerHTML = !show.length ? `<div class="empty">No coins match this filter</div>` : show.map(c => {
+    const name = esc(coin(c.symbol));
+    if (c.error) return `<div class="coin"><div class="top"><span class="name">${name}</span></div><div class="meta">error: ${esc(c.error)}</div></div>`;
+    const isUp = c.trend === "up", h = held[c.symbol], px = c.last || c.price;
+    const age = c.bars_since_flip == null ? "" : c.bars_since_flip === 0 ? "just flipped" : `${c.bars_since_flip}h`;
+    const ch = c.change_24h == null ? "" : `<span class="${cls(c.change_24h)}">${c.change_24h >= 0 ? "+" : ""}${c.change_24h.toFixed(2)}% 24h</span>`;
+    return `<div class="coin ${h ? "held" : c.flip_now ? "flip" : ""}">
+      <div class="top"><span class="name">${name}
+        ${h ? `<span class="pill ${h === 1 ? "long" : "short"}">${h === 1 ? "LONG" : "SHORT"}</span>` : c.flip_now ? `<span class="pill flipnew">NEW FLIP</span>` : ""}</span>
+        <span class="price">${price(px)}</span></div>
+      <div class="chg">${ch}</div>
+      ${spark([...(c.spark || []), px])}
+      <div class="meta"><span class="${isUp ? "pos" : "neg"}">${isUp ? "▲ UP" : "▼ DOWN"} ${age}</span>
+        <span title="Supertrend line: the trend flips if a candle closes beyond it">flip at ${price(c.line)} (${c.line_gap > 0 ? "+" : ""}${c.line_gap}%)</span></div>
+    </div>`;
+  }).join("");
+}
+$("watchFilter").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  wFilter = b.dataset.f;
+  [...$("watchFilter").children].forEach(x => x.classList.toggle("on", x === b));
+  renderWatch();
+});
+async function refreshWatch() {
+  try { W = await (await fetch("/api/futures/watchlist")).json(); renderWatch(); }
+  catch (e) { $("watch").innerHTML = `<div class="empty">watchlist not reachable</div>`; }
+}
+
 async function refresh() {
-  try { render(await (await fetch("/api/futures")).json()); }
+  try {
+    const D = await (await fetch("/api/futures")).json();
+    held = Object.fromEntries(Object.entries(D.positions || {}).map(([s, p]) => [s, p.dir]));
+    render(D); renderWatch();
+  }
   catch (e) { $("botStatus").textContent = "dashboard server not reachable"; $("dot").className = "dot off"; }
 }
 refresh();
+refreshWatch();
 setInterval(refresh, 10000);
+setInterval(refreshWatch, 60000);
 </script>
 </body>
 </html>
