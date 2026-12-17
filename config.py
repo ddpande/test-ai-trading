@@ -13,6 +13,8 @@ EXCLUDE_BASES = ["USDC", "FDUSD", "TUSD", "USDP", "DAI", "BUSD", "USD1", "USDE",
 TIMEFRAME = "1h"            # 1m, 5m, 15m, 1h, 4h, 1d  (15m live test ended: backtest -30%/yr)
 
 # Risk
+SPOT_START_EQUITY = 500     # spot bot trades as if it had only this much USDT (the testnet balance can be
+                            # larger); its equity = this + its own profit/loss. Re-start with --reset
 RISK_PER_TRADE = 0.01       # 1% of account equity lost if the stop-loss is hit
 MAX_OPEN_POSITIONS = 5      # at most 5 coins held at once -> at most ~5% total at risk
 MAX_POSITION_PCT = 0.95     # never put more than 95% of cash into one position
@@ -81,4 +83,4 @@ FUT_RISK_PER_TRADE = 0.0025     # 0.25% of equity lost if the stop is hit
 FUT_MAX_OPEN_POSITIONS = 5
 FUT_LEVERAGE = 3                # isolated margin; low so the stop is hit long before liquidation
 FUT_MAX_DAILY_LOSS = 0.03       # no new trades for the rest of the day after -3%
-FUT_START_EQUITY = 10_000        # paper account size in USDT
+FUT_START_EQUITY = 500             # paper account size in USDT

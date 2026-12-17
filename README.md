@@ -11,6 +11,9 @@ The old **dip-buying** strategy is still there (`SPOT_STRATEGY = "dip"`): buy wh
 its 200-candle EMA, take-profit 1.5×ATR, stop 3×ATR, sell after 48 hours. It won 63–70% of trades but lost about 1% a year after fees.
 Exits are checked every minute. Change any of these in `config.py`.
 
+**Budget:** the spot bot trades as if it had **500 USDT** (`SPOT_START_EQUITY`), even if the testnet account holds more.
+Its equity = 500 + its own profit/loss. Start a fresh budget with `python execution/paper_trader.py --reset`.
+
 Research scripts: `backtest/compare.py`, `backtest/optimize.py`, `backtest/test_strategies.py`, `backtest/test_highwin.py`.
 
 ## Setup
@@ -71,7 +74,7 @@ This is educational software, not financial advice. Past performance does not pr
   (it may reverse at once), or after 7 days.
 - Stop-loss 2 x ATR(14), checked every minute against 1-minute candles (a gap fills at the worse price).
 - Costs as in the backtest: 0.05% fee + 0.05% slippage per side; real funding rates every 8h.
-- 10,000 USDT paper account, 0.25% risk per trade, 3x margin, max 5 positions, no new trades after -3% in a day.
+- 500 USDT paper account, 0.25% risk per trade, 3x margin, max 5 positions, no new trades after -3% in a day.
 - Coins: the 50 most-traded crypto perpetuals (no stock or gold contracts), re-picked daily.
 - The stop is only watched while the bot runs.
 

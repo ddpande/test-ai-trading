@@ -12,6 +12,7 @@ Strategy (config.SPOT_STRATEGY, settings in config.py):
 Usage:
     python execution/paper_trader.py          # run forever
     python execution/paper_trader.py --once   # one full check and exit (for testing)
+    python execution/paper_trader.py --reset  # start a fresh SPOT_START_EQUITY budget (positions must be closed)
 
 How it runs:
   * Every closed candle: look for new entries (max MAX_OPEN_POSITIONS, 1% risk each).
@@ -19,7 +20,9 @@ How it runs:
   * The stop-loss sits on Binance, so it works even if this script crashes. If it can't be
     placed, the coin is sold again immediately - no unprotected positions.
   * No new trades for the rest of the UTC day after MAX_DAILY_LOSS.
-  * Equity = USDT + coins this bot bought. Coins already in the account are ignored and never sold.
+  * Budget: the bot trades as if the account held SPOT_START_EQUITY USDT (500). It remembers the
+    testnet USDT balance at the start ("usdt_baseline"), so its equity = SPOT_START_EQUITY + the USDT
+    it has gained or lost since + the coins it holds. Coins already in the account are never sold.
 
 Real money: only runs with USE_TESTNET=false in .env AND the --live flag AND a typed
 confirmation. Do not do this until paper trading has worked for weeks.
@@ -255,10 +258,17 @@ def candle_step(ex, state: dict) -> None:
 
     # equity = USDT + value of the coins this bot holds
     bal = ex.fetch_balance()
-    cash = float(bal["free"].get(config.QUOTE, 0) or 0)
+    free_usdt = float(bal["free"].get(config.QUOTE, 0) or 0)
     usdt_total = float(bal["total"].get(config.QUOTE, 0) or 0)
-    equity = usdt_total + sum(p["amount"] * prices.get(s, p["entry"])
-                              for s, p in state["positions"].items())
+    if state.get("usdt_baseline") is None:
+        # first run of this budget: count USDT already spent on open positions as part of the budget
+        state["usdt_baseline"] = usdt_total + sum(p["amount"] * p["entry"] for p in state["positions"].values())
+        state["start_equity"] = config.SPOT_START_EQUITY
+        log.info("New budget: %.2f USDT (testnet USDT now %.2f)", config.SPOT_START_EQUITY, usdt_total)
+    bot_usdt = state["start_equity"] + usdt_total - state["usdt_baseline"]   # this bot's own USDT
+    cash = max(0.0, min(free_usdt, bot_usdt))
+    equity = bot_usdt + sum(p["amount"] * prices.get(s, p["entry"])
+                            for s, p in state["positions"].items())
     if state.get("day") != today or not state.get("day_start_equity"):
         state.update(day=today, day_start_equity=equity)
     day_pnl = equity / state["day_start_equity"] - 1
@@ -298,7 +308,7 @@ def candle_step(ex, state: dict) -> None:
                 log.error("%s: %s", symbol, e)
             save_state(state)
     # USDT held after this cycle's trades; the dashboard adds live coin values to it
-    state["cash_usdt"] = usdt_total - (cash_before - cash)
+    state["cash_usdt"] = bot_usdt - (cash_before - cash)
     save_state(state)
 
 
@@ -308,10 +318,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true", help="run one full check and exit")
     ap.add_argument("--live", action="store_true", help="allow REAL MONEY when USE_TESTNET=false")
+    ap.add_argument("--reset", action="store_true", help="start a fresh SPOT_START_EQUITY budget")
     args = ap.parse_args()
 
     ex = make_exchange(args.live)
     state = load_state()
+    if args.reset:
+        if state["positions"]:
+            sys.exit("Close the open positions before --reset.")
+        state = {"positions": {}, "day": None, "day_start_equity": None, "symbols": [], "symbols_day": None}
+        log.info("Reset: new budget of %.2f USDT starts now.", config.SPOT_START_EQUITY)
     tf_sec = ex.parse_timeframe(config.TIMEFRAME)
     if USE_ST:
         log.info("Strategy: Supertrend(%d, %g) long only, stop -%.1f ATR, sell on down-flip or after %dh | "
