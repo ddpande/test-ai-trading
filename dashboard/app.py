@@ -214,7 +214,9 @@ def futures_status():
         "sum_R": sum(t["R"] for t in trades),
         "equity_history": state.get("equity_history", [])[-1000:],
         "symbols": state.get("symbols", []),
-        "config": state.get("config") or {k: getattr(config, k) for k in dir(config) if k.startswith("FUT_")},
+        # settings in config.py now; bot_config = what the bot saved when it last started
+        "config": {k: getattr(config, k) for k in dir(config) if k.startswith("FUT_")},
+        "bot_config": state.get("config"),
         "log": lines,
     })
 

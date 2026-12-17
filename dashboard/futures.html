@@ -119,13 +119,16 @@ function render(D) {
     $("eqRange").textContent = `${usd(lo, 0)} – ${usd(hi, 0)} USDT`;
   }
 
+  const bc = D.bot_config;
+  const stale = bc && (bc.FUT_ST_PERIOD !== cfg.FUT_ST_PERIOD || bc.FUT_ST_MULT !== cfg.FUT_ST_MULT);
   $("strategy").innerHTML = `<ul class="rules">
     <li><b>Supertrend(${cfg.FUT_ST_PERIOD}, ${cfg.FUT_ST_MULT})</b> on ${cfg.FUT_TIMEFRAME} candles, ${(D.symbols && D.symbols.length) || cfg.FUT_TOP_N} coins</li>
     <li><b>LONG</b> when the line flips green · <b>SHORT</b> when it flips red</li>
     <li><b>Exit</b> when it flips back (may reverse at once), or after ${cfg.FUT_MAX_HOURS}h</li>
     <li><b>Stop-loss</b> ${cfg.FUT_STOP_ATR} × ATR, checked by the bot every minute</li>
     <li><b>Risk</b> ${(cfg.FUT_RISK_PER_TRADE * 100).toFixed(2)}% per trade · ${cfg.FUT_LEVERAGE}× isolated · max ${cfg.FUT_MAX_OPEN_POSITIONS} open</li></ul>
-    <div class="warn">Orders are simulated on live Binance public prices (fees, slippage and funding included). Experiment: backtest +38% / +30% but drawdowns 73–130% at 1% risk, and nearby settings lost.</div>`;
+    ${stale ? `<div class="warn">The bot was last started with Supertrend(${D.bot_config.FUT_ST_PERIOD}, ${D.bot_config.FUT_ST_MULT}). Restart it to use the settings above.</div>` : ""}
+    <div class="warn">Orders are simulated on live Binance public prices (fees, slippage and funding included). Experiment: backtest Dec 2024 - Dec 2026 at 1% risk +21% / +76%, max drawdown 75%, worst month -33%, only 12 of 25 months positive. The setting was picked after seeing both years.</div>`;
 
   $("posCount").textContent = pos.length ? `${pos.length} open` : "";
   $("positions").innerHTML = !pos.length ? `<div class="empty">No open positions – waiting for a Supertrend flip</div>` :

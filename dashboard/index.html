@@ -320,7 +320,8 @@ function renderAll() {
   $("dot").className = "dot " + (D.bot.running ? "on" : "off");
   $("botStatus").textContent = (D.bot.running ? "Bot running · " : "Bot stopped · ") + D.bot.detail;
   const bf = D.btc_filter;
-  if (!D.config.btc_filter) { $("btcDot").className = "dot"; $("btcStatus").textContent = "BTC filter off"; }
+  if (D.config.strategy === "supertrend") { $("btcDot").className = "dot"; $("btcStatus").textContent = "BTC filter not used"; }
+  else if (!D.config.btc_filter) { $("btcDot").className = "dot"; $("btcStatus").textContent = "BTC filter off"; }
   else if (!bf) { $("btcDot").className = "dot wait"; $("btcStatus").textContent = "BTC filter: waiting for bot"; }
   else {
     $("btcDot").className = "dot " + (bf.ok ? "on" : "off");
