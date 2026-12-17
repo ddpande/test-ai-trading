@@ -2,11 +2,14 @@
 
 A starter trading bot. It trades the **20 most-traded USDT coins on Binance** (re-picked daily, stablecoins excluded) on **1h candles**, long only. It risks **1% of equity per trade**, with **at most 5 coins held at once**. Set `SYMBOLS`, `TOP_N` and `MAX_OPEN_POSITIONS` in `config.py`.
 
-**Strategy (1h dip-buying):** buy when a coin's RSI(14) drops below 30, but only while BTC is above its 200-candle EMA.
-Take-profit = 1.5×ATR above entry, stop-loss = 3×ATR below, and it sells after 48 hours at the latest.
-Exits are checked every minute.
-In backtests it won 63–70% of trades but lost about 1% a year after fees.
-Change any of these in `config.py`.
+**Strategy (`SPOT_STRATEGY = "supertrend"`, 1h, long only):** buy when a coin's Supertrend(14, 3.5) line flips up,
+sell when it points down again. Stop-loss = 2×ATR below entry (placed on Binance), and it sells after 7 days at the latest.
+Backtest Dec 2024 - Dec 2026 (`backtest/supertrend_spot_test.py`, 0.3% round trip, 1% risk): +45% / -6%,
+max drawdown 135%, 11 of 25 months positive - weak, treat it as an experiment.
+
+The old **dip-buying** strategy is still there (`SPOT_STRATEGY = "dip"`): buy when RSI(14) < 30 while BTC is above
+its 200-candle EMA, take-profit 1.5×ATR, stop 3×ATR, sell after 48 hours. It won 63–70% of trades but lost about 1% a year after fees.
+Exits are checked every minute. Change any of these in `config.py`.
 
 Research scripts: `backtest/compare.py`, `backtest/optimize.py`, `backtest/test_strategies.py`, `backtest/test_highwin.py`.
 
@@ -59,12 +62,12 @@ execution/paper_trader.py
 
 This is educational software, not financial advice. Past performance does not predict future results.
 
-## Futures paper bot (experiment): Supertrend 10/3, 1h, long + short
+## Futures paper bot (experiment): Supertrend 14/3.5, 1h, long + short
 
 `execution/futures_paper_trader.py` is a **local paper trader**: it reads Binance's public futures prices
 (no account, no API keys) and simulates every order on this PC. It cannot place real orders.
 
-- LONG when the Supertrend(10, 3) line flips green, SHORT when it flips red; exit when it flips back
+- LONG when the Supertrend(14, 3.5) line flips green, SHORT when it flips red; exit when it flips back
   (it may reverse at once), or after 7 days.
 - Stop-loss 2 x ATR(14), checked every minute against 1-minute candles (a gap fills at the worse price).
 - Costs as in the backtest: 0.05% fee + 0.05% slippage per side; real funding rates every 8h.
@@ -72,8 +75,9 @@ This is educational software, not financial advice. Past performance does not pr
 - Coins: the 50 most-traded crypto perpetuals (no stock or gold contracts), re-picked daily.
 - The stop is only watched while the bot runs.
 
-Backtest Dec 2024 - Dec 2026: +38% / +30% at 1% risk, but drawdowns of 73% / 130% and neighbouring
-settings lost money - treat it as an experiment, not a proven strategy.
+Backtest Dec 2024 - Dec 2026 (`backtest/monthly4_test.py`, with fees and funding, 1% risk):
++21% / +76%, max drawdown 75%, worst month -33%, and only 12 of 25 months positive.
+The setting was chosen after seeing both years - treat it as an experiment, not a proven strategy.
 
     python execution/futures_paper_trader.py --once   # one check
     python execution/futures_paper_trader.py          # run continuously

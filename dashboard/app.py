@@ -252,7 +252,9 @@ def status():
                    "rsi_entry": config.DIP_RSI_ENTRY, "rsi_period": config.DIP_RSI_PERIOD,
                    "stop_mult": config.DIP_STOP_ATR, "target_mult": config.DIP_TARGET_ATR,
                    "max_hours": config.DIP_MAX_HOURS, "btc_filter": config.BTC_FILTER,
-                   "btc_ema": config.BTC_FILTER_EMA},
+                   "btc_ema": config.BTC_FILTER_EMA, "strategy": config.SPOT_STRATEGY,
+                   "st_period": config.SPOT_ST_PERIOD, "st_mult": config.SPOT_ST_MULT,
+                   "st_stop": config.SPOT_ST_STOP_ATR, "st_hours": config.SPOT_ST_MAX_HOURS},
         "btc_filter": state.get("btc_filter"),
         "cash_usdt": state.get("cash_usdt"),
         "summary": {
